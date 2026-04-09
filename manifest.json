@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "UT Vet Ophtho ezyVet Utilities",
+  "version": "0.1.0",
+  "description": "Internal utility tools for ezyVet ophthalmology workflows at UT Vet.",
+  "permissions": ["activeTab", "scripting", "downloads", "sidePanel"],
+  "background": {
+    "service_worker": "src/background/service-worker.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel/index.html"
+  },
+  "action": {
+    "default_title": "UT Vet Ophtho ezyVet Utilities",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}
