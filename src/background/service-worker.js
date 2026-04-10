@@ -14,7 +14,6 @@ import { MSG, PORT_NAME } from '../shared/messaging.js'
 import { extractAllCandidates } from '../features/ophtho-sheet-collator/extractor.js'
 import { filterCandidates } from '../features/ophtho-sheet-collator/matcher.js'
 import { mergeSelectedPdfs } from '../features/ophtho-sheet-collator/pdf-processor.js'
-import { parsePageRange } from '../features/ophtho-sheet-collator/page-range.js'
 
 // ── Side panel registration ───────────────────────────────────────────────────
 
@@ -45,6 +44,21 @@ chrome.runtime.onConnect.addListener((port) => {
     }
   })
 })
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+/**
+ * Converts a Uint8Array to a base64 data URL suitable for chrome.downloads.
+ * Processes in chunks to avoid call-stack limits on large files.
+ */
+function bytesToDataUrl(bytes) {
+  let binary = ''
+  const chunkSize = 8192
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + chunkSize, bytes.length)))
+  }
+  return `data:application/pdf;base64,${btoa(binary)}`
+}
 
 // ── Handlers ─────────────────────────────────────────────────────────────────
 
@@ -79,7 +93,7 @@ async function handleScanPage(port) {
 }
 
 async function handleProcessPdfs(port, msg) {
-  const { items, extractionConfig } = msg
+  const { items, options } = msg
 
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
@@ -89,32 +103,23 @@ async function handleProcessPdfs(port, msg) {
       return
     }
 
-    const pageRange =
-      extractionConfig.mode === 'first-page'
-        ? [0]
-        : parsePageRange(extractionConfig.range)
-
     const { mergedBytes, errors } = await mergeSelectedPdfs({
       tabId: tab.id,
       items,
-      pageRange,
+      options,
       onProgress: (progress) => {
         port.postMessage({ type: MSG.PROCESS_PROGRESS, ...progress })
       },
     })
 
-    // Download the merged PDF via the Chrome Downloads API
-    const blob = new Blob([mergedBytes], { type: 'application/pdf' })
-    const blobUrl = URL.createObjectURL(blob)
+    // Service workers don't have URL.createObjectURL, so encode as a data URL.
+    const dataUrl = bytesToDataUrl(mergedBytes)
 
     await chrome.downloads.download({
-      url: blobUrl,
+      url: dataUrl,
       filename: 'ophtho-sheets-merged.pdf',
       saveAs: false,
     })
-
-    // Revoke after a short delay to ensure the download starts
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 30_000)
 
     port.postMessage({ type: MSG.PROCESS_DONE, errors })
   } catch (err) {

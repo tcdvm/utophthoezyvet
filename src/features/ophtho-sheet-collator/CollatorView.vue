@@ -4,14 +4,14 @@
     <!-- ── Helper text ─────────────────────────────────────────────────── -->
     <div class="px-4 pt-3 pb-2">
       <p class="text-xs text-base-content/60 leading-relaxed">
-        Scans the current page for Ophtho Sheet PDF links, lets you select
-        which files to include, and merges the selected pages into a single
-        downloadable PDF.
+        Scan each ezyVet page to collect Ophtho Sheet links — results
+        accumulate across pages. Once you've scanned all pages, merge the
+        selected files into a single PDF.
       </p>
     </div>
 
     <!-- ── Scan section ───────────────────────────────────────────────── -->
-    <div class="px-4 pb-3">
+    <div class="px-4 pb-3 flex flex-col gap-2">
       <button
         class="btn btn-primary btn-sm w-full"
         :disabled="state.phase === 'scanning' || state.phase === 'processing'"
@@ -23,6 +23,25 @@
         </svg>
         {{ state.phase === 'scanning' ? 'Scanning…' : 'Scan Current Page' }}
       </button>
+
+      <!-- Scan summary line -->
+      <div v-if="state.scanCount > 0" class="flex items-center justify-between text-xs text-base-content/50 px-0.5">
+        <span>
+          {{ state.scanCount }} {{ state.scanCount === 1 ? 'page' : 'pages' }} scanned
+          <template v-if="state.lastScanAdded !== null">
+            · <span :class="state.lastScanAdded > 0 ? 'text-success font-medium' : ''">
+              {{ state.lastScanAdded > 0 ? `+${state.lastScanAdded} new` : 'no new matches' }}
+            </span>
+          </template>
+        </span>
+        <button
+          class="btn btn-xs btn-ghost text-error/70 hover:text-error hover:bg-error/10"
+          :disabled="state.phase === 'scanning' || state.phase === 'processing'"
+          @click="clearResults"
+        >
+          Clear all
+        </button>
+      </div>
     </div>
 
     <template v-if="state.phase !== 'idle'">
@@ -57,7 +76,7 @@
           <span class="text-xs font-semibold text-base-content/70 uppercase tracking-wide">
             {{ selectedCount }} / {{ state.candidates.length }} selected
           </span>
-          <div class="flex gap-1">
+          <div class="flex gap-1 items-center">
             <button class="btn btn-xs btn-ghost text-xs" @click="selectAll">All</button>
             <span class="text-base-content/30 self-center">·</span>
             <button class="btn btn-xs btn-ghost text-xs" @click="deselectAll">None</button>
@@ -108,48 +127,28 @@
 
         <div class="divider my-0 px-4" />
 
-        <!-- ── Extraction options ──────────────────────────────────────── -->
+        <!-- ── Output options ─────────────────────────────────────────── -->
         <div class="px-4 pt-3 pb-2">
           <p class="text-xs font-semibold text-base-content/70 uppercase tracking-wide mb-2">
-            Page Extraction
+            Output Options
           </p>
-          <div class="flex flex-col gap-1.5">
-            <label class="flex items-center gap-2.5 cursor-pointer">
-              <input
-                type="radio"
-                name="extraction-mode"
-                class="radio radio-xs radio-primary"
-                value="first-page"
-                v-model="state.extractionMode"
-              />
-              <span class="text-sm">First page only</span>
-            </label>
-            <label class="flex items-center gap-2.5 cursor-pointer">
-              <input
-                type="radio"
-                name="extraction-mode"
-                class="radio radio-xs radio-primary"
-                value="custom"
-                v-model="state.extractionMode"
-              />
-              <span class="text-sm">Custom pages</span>
-            </label>
-          </div>
-
-          <div v-if="state.extractionMode === 'custom'" class="mt-2 pl-5">
+          <label class="flex items-start gap-2.5 cursor-pointer">
             <input
-              type="text"
-              class="input input-xs input-bordered w-full max-w-[140px]"
-              :class="{ 'input-error': customRangeError }"
-              v-model="state.customPageRange"
-              placeholder="e.g. 1 or 1-2"
-              @input="customRangeError = ''"
+              type="checkbox"
+              class="checkbox checkbox-xs checkbox-primary mt-0.5"
+              v-model="state.options.annotate"
             />
-            <p v-if="customRangeError" class="text-xs text-error mt-1">{{ customRangeError }}</p>
-            <p v-else class="text-xs text-base-content/40 mt-1">
-              Page number or range (e.g., <code>1</code>, <code>1-2</code>)
-            </p>
-          </div>
+            <div class="flex flex-col gap-0.5">
+              <span class="text-sm leading-tight">Annotate pages with date</span>
+              <span class="text-xs text-base-content/45 leading-tight">
+                Stamp each page with its date and relative age (e.g. 3/15/25 · 2 weeks ago)
+              </span>
+            </div>
+          </label>
+          <p class="text-xs text-base-content/40 mt-2.5 leading-relaxed">
+            A bookmarks outline with each sheet's date is always added to the PDF
+            for quick navigation in your PDF viewer.
+          </p>
         </div>
 
         <div class="divider my-0 px-4" />
@@ -238,9 +237,8 @@
 </template>
 
 <script setup>
-import { reactive, computed, ref, onMounted, onUnmounted } from 'vue'
+import { reactive, computed, onMounted, onUnmounted } from 'vue'
 import { MSG, PORT_NAME } from '../../shared/messaging.js'
-import { parsePageRange } from './page-range.js'
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -249,17 +247,19 @@ const state = reactive({
   phase: 'idle',
   /** @type {Array<import('./models.js').MatchedItem & { selected: boolean }>} */
   candidates: [],
+  /** Number of Scan Current Page actions completed. */
+  scanCount: 0,
+  /** How many new unique items the most recent scan added (null = no scan yet). */
+  lastScanAdded: null,
   scanError: '',
   processError: '',
   /** @type {import('./models.js').ProcessingError[]} */
   fileErrors: [],
   progress: { current: 0, total: 0, filename: '' },
-  /** @type {'first-page'|'custom'} */
-  extractionMode: 'first-page',
-  customPageRange: '1',
+  options: {
+    annotate: true,
+  },
 })
-
-const customRangeError = ref('')
 
 const selectedCount = computed(() =>
   state.candidates.filter(c => c.selected).length
@@ -283,11 +283,18 @@ function connectPort() {
 
 function handleServiceWorkerMessage(msg) {
   switch (msg.type) {
-    case MSG.SCAN_RESULT:
-      state.candidates = (msg.candidates ?? []).map(c => ({ ...c, selected: true }))
+    case MSG.SCAN_RESULT: {
+      const incoming = (msg.candidates ?? []).map(c => ({ ...c, selected: true }))
+      // Deduplicate by URL — don't add items already in the list
+      const existingUrls = new Set(state.candidates.map(c => c.url))
+      const fresh = incoming.filter(c => !existingUrls.has(c.url))
+      state.candidates.push(...fresh)
+      state.lastScanAdded = fresh.length
+      state.scanCount++
       state.scanError = msg.error ?? ''
       state.phase = 'scan-done'
       break
+    }
 
     case MSG.PROCESS_PROGRESS:
       state.progress = {
@@ -319,11 +326,20 @@ onUnmounted(() => {
 
 function scanPage() {
   state.phase = 'scanning'
-  state.candidates = []
   state.scanError = ''
   state.processError = ''
   state.fileErrors = []
   port?.postMessage({ type: MSG.SCAN_PAGE })
+}
+
+function clearResults() {
+  state.phase = 'idle'
+  state.candidates = []
+  state.scanCount = 0
+  state.lastScanAdded = null
+  state.scanError = ''
+  state.processError = ''
+  state.fileErrors = []
 }
 
 function selectAll() {
@@ -339,27 +355,15 @@ function toggleItem(item) {
 }
 
 function mergeAndDownload() {
-  if (state.extractionMode === 'custom') {
-    const range = parsePageRange(state.customPageRange)
-    if (range.length === 0) {
-      customRangeError.value = 'Enter a valid page number or range (e.g. 1 or 1-2).'
-      return
-    }
-  }
-
-  customRangeError.value = ''
   state.phase = 'processing'
   state.processError = ''
   state.fileErrors = []
   state.progress = { current: 0, total: selectedCount.value, filename: '' }
 
   port?.postMessage({
-    type: MSG.PROCESS_PDFS,
-    items: state.candidates.filter(c => c.selected),
-    extractionConfig: {
-      mode:  state.extractionMode,
-      range: state.customPageRange,
-    },
+    type:    MSG.PROCESS_PDFS,
+    items:   state.candidates.filter(c => c.selected),
+    options: { ...state.options },
   })
 }
 </script>

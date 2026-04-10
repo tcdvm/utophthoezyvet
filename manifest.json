@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "Internal utility tools for ezyVet ophthalmology workflows at UT Vet.",
   "permissions": ["activeTab", "scripting", "downloads", "sidePanel"],
+  "host_permissions": ["https://*.ezyvet.com/"],
   "background": {
     "service_worker": "src/background/service-worker.js",
     "type": "module"
