@@ -40,6 +40,10 @@ export function parseDetectedDate(dateStr) {
   m = s.match(/^(\d{1,2})-(\d{1,2})-(\d{2,4})$/)
   if (m) { let y = +m[3]; if (y < 100) y += 2000; return new Date(y, +m[1] - 1, +m[2]) }
 
+  // MM.DD.YY or MM.DD.YYYY  (e.g. "04.09.26", or embedded "Sheet1.28.26" — allow leading non-digit)
+  m = s.match(/(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{2,4})(?!\.\d)/)
+  if (m) { let y = +m[3]; if (y < 100) y += 2000; return new Date(y, +m[1] - 1, +m[2]) }
+
   // Month DD, YYYY  (e.g. "March 15, 2025")
   m = s.match(/^([a-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/i)
   if (m) {

@@ -49,7 +49,7 @@
 
       <!-- ── Scan error ────────────────────────────────────────────────── -->
       <div v-if="state.scanError" class="px-4 pt-3">
-        <div class="alert alert-error py-2 px-3 text-sm">
+        <div class="alert alert-error flex justify-center gap-2 py-2 px-3 text-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" />
           </svg>
@@ -62,7 +62,7 @@
         v-else-if="state.phase !== 'scanning' && state.candidates.length === 0"
         class="px-4 pt-3"
       >
-        <div class="alert py-2 px-3 text-sm">
+        <div class="alert flex justify-center gap-2 py-2 px-3 text-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M12 2a10 10 0 1 0 0 20A10 10 0 0 0 12 2z" />
           </svg>
@@ -190,7 +190,7 @@
     <!-- ── Status: done ───────────────────────────────────────────────── -->
     <Transition name="fade">
       <div v-if="state.phase === 'done'" class="px-4 pb-3">
-        <div class="alert alert-success py-2 px-3 text-sm">
+        <div class="alert alert-success flex justify-center gap-2 py-2 px-3 text-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
           </svg>
@@ -202,7 +202,7 @@
     <!-- ── Status: process error ──────────────────────────────────────── -->
     <Transition name="fade">
       <div v-if="state.processError" class="px-4 pb-3">
-        <div class="alert alert-error py-2 px-3 text-sm">
+        <div class="alert alert-error flex justify-center gap-2 py-2 px-3 text-sm">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z" />
           </svg>

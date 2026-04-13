@@ -46,6 +46,8 @@ const DATE_PATTERNS = [
   /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/,
   // MM-DD-YYYY
   /\b\d{1,2}-\d{1,2}-\d{2,4}\b/,
+  // MM.DD.YY or MM.DD.YYYY  (e.g. "04.09.26", or "Sheet1.28.26" with no space before date)
+  /(?<!\d)\d{1,2}\.\d{1,2}\.\d{2,4}(?!\.\d)/,
   // YYYY-MM-DD (ISO)
   /\b\d{4}-\d{2}-\d{2}\b/,
   // Month DD, YYYY  or  DD Month YYYY
