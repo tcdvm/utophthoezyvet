@@ -53,6 +53,27 @@ To open the side panel, click the extension icon.
 
 ---
 
+## Privacy Policy URL
+
+A publishable privacy policy page is included at:
+
+`docs/privacy-policy.html`
+
+If you enable GitHub Pages for this repository and set the source to:
+
+- Branch: `main`
+- Folder: `/docs`
+
+the public URL will be:
+
+`https://tcdvm.github.io/utophthoezyvet/privacy-policy.html`
+
+You can also use:
+
+`https://tcdvm.github.io/utophthoezyvet/`
+
+---
+
 ## Project Structure
 
 ```

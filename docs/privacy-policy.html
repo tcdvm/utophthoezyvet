@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy | UT Vet Ophtho ezyVet Utilities</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f5f7fb;
+        --card: #ffffff;
+        --text: #1f2937;
+        --muted: #4b5563;
+        --line: #d7deea;
+        --accent: #0f4c81;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        background:
+          radial-gradient(circle at top, #eef5ff 0%, #f5f7fb 42%, #eef2f7 100%);
+        color: var(--text);
+        line-height: 1.6;
+      }
+
+      main {
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 32px 20px 56px;
+      }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 32px;
+        box-shadow: 0 18px 50px rgba(15, 76, 129, 0.08);
+      }
+
+      h1, h2 { line-height: 1.2; }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: clamp(2rem, 4vw, 2.8rem);
+        color: var(--accent);
+      }
+
+      h2 {
+        margin: 32px 0 10px;
+        font-size: 1.25rem;
+      }
+
+      p, li { font-size: 1rem; color: var(--text); }
+
+      .lede, .meta {
+        color: var(--muted);
+      }
+
+      .meta {
+        margin: 0 0 24px;
+        font-size: 0.95rem;
+      }
+
+      ul {
+        margin: 10px 0 0;
+        padding-left: 20px;
+      }
+
+      a {
+        color: var(--accent);
+      }
+
+      code {
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 0.95em;
+        background: #eef4fb;
+        padding: 1px 5px;
+        border-radius: 4px;
+      }
+
+      @media (max-width: 640px) {
+        .card { padding: 22px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="card">
+        <h1>Privacy Policy</h1>
+        <p class="lede"><strong>UT Vet Ophtho ezyVet Utilities</strong> is a Chrome extension used to collate ophthalmology-related medical record materials from ezyVet into a single PDF for internal workflow use.</p>
+        <p class="meta">Last updated: April 13, 2026</p>
+
+        <h2>What This Extension Does</h2>
+        <p>This extension operates on authenticated <code>*.ezyvet.com</code> pages that the user is actively viewing. It helps users identify relevant ophthalmology PDFs and notes, combine selected materials, and save a merged PDF locally through Chrome.</p>
+
+        <h2>Information the Extension Accesses</h2>
+        <p>When the user runs the extension on an ezyVet page, the extension may access information visible in or available from that page, including:</p>
+        <ul>
+          <li>Patient name and patient record context needed to label exported files.</li>
+          <li>Consult note content, attachment listings, and PDF files associated with the current patient record.</li>
+          <li>The active ezyVet page URL and page structure needed to locate the current record.</li>
+        </ul>
+
+        <h2>How Information Is Used</h2>
+        <p>The extension uses accessed information only to provide the requested functionality: locating relevant record materials, retrieving selected PDFs and notes from ezyVet, assembling them into a combined PDF, and saving that file to the user’s local device.</p>
+
+        <h2>Data Sharing and Sale</h2>
+        <p>This extension does not sell personal information. It does not use accessed medical-record information for advertising, profiling, analytics, or marketing.</p>
+
+        <h2>Remote Servers and Transmission</h2>
+        <p>The extension does not transmit medical-record data to a separate third-party server operated by the extension developer. It retrieves record content directly from the user’s active ezyVet session and processes the merge locally in the extension before saving the result with Chrome’s download functionality.</p>
+
+        <h2>Data Storage</h2>
+        <p>The extension does not maintain a remote database of patient data. Generated PDFs are downloaded to the user’s device through Chrome. Any data displayed or processed by the extension is used transiently in memory during the active workflow.</p>
+
+        <h2>Permissions</h2>
+        <ul>
+          <li><code>activeTab</code>: used to operate on the current ezyVet tab the user invokes the extension from.</li>
+          <li><code>scripting</code>: used to extract page context and retrieve same-origin record content from the current ezyVet page.</li>
+          <li><code>downloads</code>: used to save the merged PDF requested by the user.</li>
+          <li><code>sidePanel</code>: used to provide the extension user interface in Chrome’s side panel.</li>
+          <li><code>https://*.ezyvet.com/</code>: used so the extension can function on ezyVet pages and retrieve the user-requested record materials from ezyVet.</li>
+        </ul>
+
+        <h2>Security</h2>
+        <p>All executable extension code is packaged with the extension. The extension is not designed to load or execute remote code at runtime.</p>
+
+        <h2>Changes to This Policy</h2>
+        <p>This policy may be updated if the extension’s data practices or feature set change. The revised version will be posted at this URL with an updated effective date.</p>
+
+        <h2>Contact</h2>
+        <p>For questions about this policy or the extension, contact the repository owner through the project page: <a href="https://github.com/tcdvm/utophthoezyvet">github.com/tcdvm/utophthoezyvet</a>.</p>
+      </section>
+    </main>
+  </body>
+</html>
