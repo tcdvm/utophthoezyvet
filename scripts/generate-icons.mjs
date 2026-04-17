@@ -6,7 +6,7 @@
  */
 
 import { deflateRawSync } from 'zlib'
-import { writeFileSync, mkdirSync } from 'fs'
+import { writeFileSync, mkdirSync, statSync } from 'fs'
 
 // --- CRC32 implementation ---
 const crcTable = new Uint32Array(256)
@@ -88,9 +88,17 @@ mkdirSync('public/icons', { recursive: true })
 const [r, g, b] = [3, 105, 161]
 
 for (const size of [16, 48, 128]) {
+  const path = `public/icons/icon-${size}.png`
+  try {
+    const stat = statSync(path)
+    if (stat.size > 100) {
+      console.log(`  skipping ${path} (real icon already present, ${stat.size} bytes)`)
+      continue
+    }
+  } catch (_) { /* file doesn't exist — generate placeholder */ }
   const png = createSolidPNG(size, r, g, b)
-  writeFileSync(`public/icons/icon-${size}.png`, png)
-  console.log(`  created public/icons/icon-${size}.png`)
+  writeFileSync(path, png)
+  console.log(`  created ${path}`)
 }
 
 console.log('Icons generated.')

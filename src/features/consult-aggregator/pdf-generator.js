@@ -364,7 +364,8 @@ export async function generateConsultsPdf({ tabId, consults, options = {}, onPro
       const [embeddedOphtho] = await mergedDoc.embedPdf(srcDoc, [0])
       const { width: ophthoW, height: ophthoH } = embeddedOphtho
 
-      const pageW = ophthoW + NOTES_COL_W
+      const sheetsOnly = !includeAssessment && !includePlan
+      const pageW = sheetsOnly ? ophthoW : ophthoW + NOTES_COL_W
       const pageH = ophthoH
 
       // First combined page
@@ -389,48 +390,50 @@ export async function generateConsultsPdf({ tabId, consults, options = {}, onPro
           color: rgb(0.85, 0.07, 0.07), opacity: 0.95 })
       }
 
-      // Build block list for notes column
-      const blocks = []
+      if (!sheetsOnly) {
+        // Build block list for notes column
+        const blocks = []
 
-      const isOrphan   = consult.internalConsultId === null
-      const noNoteText = isOrphan
-        ? 'Not found — non-ophtho-primary-service consult?'
-        : 'Not recorded.'
+        const isOrphan   = consult.internalConsultId === null
+        const noNoteText = isOrphan
+          ? 'Not found — non-ophtho-primary-service consult?'
+          : 'Not recorded.'
 
-      if (includeAssessment) {
-        blocks.push({ type: '__section', label: 'ASSESSMENT' })
-        const assessmentNotes = consult.assessment ?? []
-        if (assessmentNotes.length > 0) {
-          for (const note of assessmentNotes) {
-            if (note.noteHtml) blocks.push(...htmlToBlocks(note.noteHtml))
-            const parts = [note.author, note.date].filter(Boolean)
-            if (parts.length) blocks.push({ type: '__attribution', text: `— ${parts.join(', ')}` })
+        if (includeAssessment) {
+          blocks.push({ type: '__section', label: 'ASSESSMENT' })
+          const assessmentNotes = consult.assessment ?? []
+          if (assessmentNotes.length > 0) {
+            for (const note of assessmentNotes) {
+              if (note.noteHtml) blocks.push(...htmlToBlocks(note.noteHtml))
+              const parts = [note.author, note.date].filter(Boolean)
+              if (parts.length) blocks.push({ type: '__attribution', text: `— ${parts.join(', ')}` })
+            }
+          } else {
+            blocks.push({ type: 'paragraph', spans: [{ text: noNoteText, bold: false }] })
           }
-        } else {
-          blocks.push({ type: 'paragraph', spans: [{ text: noNoteText, bold: false }] })
         }
-      }
 
-      if (includePlan) {
-        blocks.push({ type: '__section', label: 'PLAN' })
-        const planNotes = consult.plan ?? []
-        if (planNotes.length > 0) {
-          for (const note of planNotes) {
-            if (note.noteHtml) blocks.push(...htmlToBlocks(note.noteHtml))
-            const parts = [note.author, note.date].filter(Boolean)
-            if (parts.length) blocks.push({ type: '__attribution', text: `— ${parts.join(', ')}` })
+        if (includePlan) {
+          blocks.push({ type: '__section', label: 'PLAN' })
+          const planNotes = consult.plan ?? []
+          if (planNotes.length > 0) {
+            for (const note of planNotes) {
+              if (note.noteHtml) blocks.push(...htmlToBlocks(note.noteHtml))
+              const parts = [note.author, note.date].filter(Boolean)
+              if (parts.length) blocks.push({ type: '__attribution', text: `— ${parts.join(', ')}` })
+            }
+          } else {
+            blocks.push({ type: 'paragraph', spans: [{ text: noNoteText, bold: false }] })
           }
-        } else {
-          blocks.push({ type: 'paragraph', spans: [{ text: noNoteText, bold: false }] })
         }
-      }
 
-      // Render notes column (may create additional overflow pages)
-      renderNotesColumn({
-        mergedDoc, blocks,
-        startX: ophthoW, pageW, pageH,
-        firstPage, regularFont, boldFont,
-      })
+        // Render notes column (may create additional overflow pages)
+        renderNotesColumn({
+          mergedDoc, blocks,
+          startX: ophthoW, pageW, pageH,
+          firstPage, regularFont, boldFont,
+        })
+      }
 
       // Bookmark points to the first page of this consult
       outlineEntries.push({ title: dateLabel || consult.date || '—', pageRef: firstPage.ref })

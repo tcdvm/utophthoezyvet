@@ -19,7 +19,11 @@ export function extractAllCandidates() {
   const candidates = []
   let id = 0
 
-  const rows = document.querySelectorAll('tr')
+  // Scope to the active workspace tab only — inactive tabs share the DOM
+  // but their parent has class "rtabdetails ... active" only when visible.
+  const activeTab = document.querySelector('.rtabdetails.active')
+  const root = activeTab ?? document
+  const rows = root.querySelectorAll('tr')
 
   rows.forEach((row) => {
     const rowText = (row.innerText || '').trim()

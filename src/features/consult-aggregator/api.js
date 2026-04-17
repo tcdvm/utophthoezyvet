@@ -118,6 +118,140 @@ export function pageFetchAndParseAttachments(url) {
     .catch(err => ({ ok: false, error: err.message }))
 }
 
+/**
+ * Tries to find a URL linking to the animal record page from the current page's DOM.
+ * Looks for <a> tags and data-record-class="Animal" elements referencing the given animalId.
+ * Runs in page context.
+ *
+ * @param {string} animalId
+ * @returns {string|null}
+ */
+export function pageFindAnimalRecordUrl(animalId) {
+  const id = String(animalId)
+  // Prefer OpenTabRecord links — these include the session tab number
+  for (const a of document.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href') || ''
+    if (href.includes('OpenTabRecord') && href.includes('Animal') && href.includes(id)) return a.href
+  }
+  // Fallback: any <a> referencing this animal id with "animal" in the URL
+  for (const a of document.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href') || ''
+    if (href.includes(id) && /animal/i.test(href)) return a.href
+  }
+  // data-record-class="Animal" elements
+  for (const el of document.querySelectorAll('[data-record-class="Animal"]')) {
+    if (el.getAttribute('data-record-id') !== id) continue
+    if (el.tagName === 'A' && el.href) return el.href
+    const dataUrl = el.getAttribute('data-url')
+    if (dataUrl) return new URL(dataUrl, location.origin).href
+  }
+  return null
+}
+
+/**
+ * Fetches an arbitrary same-origin URL and scans its script tags for
+ * jaxnew_Attach('/General/TableContent', ...) calls. Returns decoded table configs.
+ * Runs in page context.
+ *
+ * @param {string} url
+ * @returns {Promise<{ok: boolean, tables?: Array, error?: string}>}
+ */
+export function pageFetchUrlAndScanTableScripts(url) {
+  return fetch(url, { credentials: 'include' })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${r.statusText}`)
+      return r.text()
+    })
+    .then(html => {
+      const doc     = new DOMParser().parseFromString(html, 'text/html')
+      const results = []
+      for (const script of doc.querySelectorAll('script')) {
+        const text = script.textContent || ''
+        if (!text.includes('/General/TableContent')) continue
+        const re = /jaxnew_Attach\(\s*['"]\/General\/TableContent['"]\s*,\s*\{\s*'args'\s*:\s*'([^']*)'\s*,\s*'target'\s*:\s*'([^']*)'/g
+        let m
+        while ((m = re.exec(text)) !== null) {
+          const rawArgs = m[1].replace(/&amp;/g, '&')
+          const target  = m[2]
+          const optM    = rawArgs.match(/options=([^&]+)/)
+          if (!optM) continue
+          try {
+            const decoded = JSON.parse(atob(decodeURIComponent(optM[1])))
+            results.push({ target, tableClass: decoded.Class, rawArgs, decoded })
+          } catch (e) {
+            results.push({ target, rawArgs, error: e.message })
+          }
+        }
+      }
+      return { ok: true, tables: results }
+    })
+    .catch(err => ({ ok: false, error: err.message }))
+}
+
+/**
+ * Scans all <script> tags on the page for jaxnew_Attach('/General/TableContent', ...)
+ * calls and returns decoded table config info for each one found.
+ * Runs in page context.
+ *
+ * @returns {Array<{target, tableClass, rawArgs, decoded}|{target, rawArgs, error}>}
+ */
+export function pageScanTableContentScripts() {
+  const results = []
+  for (const script of document.querySelectorAll('script')) {
+    const text = script.textContent || ''
+    if (!text.includes('/General/TableContent')) continue
+    const re = /jaxnew_Attach\(\s*['"]\/General\/TableContent['"]\s*,\s*\{\s*'args'\s*:\s*'([^']*)'\s*,\s*'target'\s*:\s*'([^']*)'/g
+    let m
+    while ((m = re.exec(text)) !== null) {
+      const rawArgs = m[1].replace(/&amp;/g, '&')
+      const target  = m[2]
+      const optM    = rawArgs.match(/options=([^&]+)/)
+      if (!optM) { results.push({ target, rawArgs, error: 'no options param' }); continue }
+      try {
+        const decoded = JSON.parse(atob(decodeURIComponent(optM[1])))
+        results.push({ target, tableClass: decoded.Class, rawArgs, decoded })
+      } catch (e) {
+        results.push({ target, rawArgs, error: e.message })
+      }
+    }
+  }
+  return results
+}
+
+/**
+ * POSTs to /General/TableContent with the supplied form body and returns all
+ * PDF links found in the response HTML.
+ * Runs in page context.
+ *
+ * @param {string} origin  - e.g. "https://utcvm.use1.ezyvet.com"
+ * @param {string} body    - URL-encoded POST body (tab=…&options=…)
+ */
+export function pageFetchTableContentPdfs(origin, body) {
+  return fetch(`${origin}/General/TableContent`, {
+    method:      'POST',
+    credentials: 'include',
+    headers:     { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  })
+    .then(r => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${r.statusText}`)
+      return r.text()
+    })
+    .then(html => {
+      const doc  = new DOMParser().parseFromString(html, 'text/html')
+      const links = [...doc.querySelectorAll('a[href]')]
+      const pdfs  = links
+        .filter(a => (a.getAttribute('href') || '').toLowerCase().includes('.pdf'))
+        .map(a => ({
+          url:      a.href,
+          filename: (a.textContent || '').trim() || a.getAttribute('href').split('/').pop(),
+          linkText: (a.textContent || '').trim(),
+        }))
+      return { ok: true, data: pdfs, debug: { htmlLength: html.length, linkCount: links.length } }
+    })
+    .catch(err => ({ ok: false, error: err.message }))
+}
+
 // ── Service-worker-side helpers ───────────────────────────────────────────────
 
 /**
@@ -134,6 +268,37 @@ export function pageFetchAndParseAttachments(url) {
  * @param {object} context
  * @param {string} internalConsultId
  */
+/**
+ * Constructs the /General/OpenTabRecord URL for the animal (purple) tab.
+ * Does not include a tab slot number — the server will open or reuse one.
+ *
+ * @param {string} origin
+ * @param {object} context - from extractPatientContext()
+ */
+export function buildAnimalTabUrl(origin, context) {
+  const params = new URLSearchParams({
+    s:                Math.floor(Math.random() * 1e8),
+    request_time:     Date.now(),
+    last_active_time: Date.now() - 1,
+    win_id:           context.win_id,
+    tabActivity:      JSON.stringify({ loggedIn: 1, win_id: context.win_id, noUpdateLast: true }),
+    basePosition:     '',
+    focusedSubTab:    '',
+    hasLoaded:        '',
+    isDirty:          '',
+    loadState:        '',
+    tabClass:         'animals',
+    url:              '',
+    viewTitle:        '',
+    sourceViewId:     '',
+    recordUid:        '',
+    recordClass:      'Animal',
+    recordId:         context.animal_id,
+    tab:              '',
+  })
+  return `${origin}/General/OpenTabRecord?${params}`
+}
+
 export function buildAttachmentsUrl(origin, context, internalConsultId) {
   const params = new URLSearchParams({
     s:                Math.floor(Math.random() * 1e8),
@@ -145,7 +310,7 @@ export function buildAttachmentsUrl(origin, context, internalConsultId) {
     fortype:          'consult',
     clinicid:         context.clinicid,
     type:             'small',
-    setOptions:       JSON.stringify({ ItemsPerPage: 50, PageNum: 1 }),
+    setOptions:       JSON.stringify({ ItemsPerPage: 500, PageNum: 1 }),
   })
   return `${origin}/core/main/get-attachments.php?${params}`
 }
@@ -165,7 +330,7 @@ export function buildAnimalAttachmentsUrl(origin, context) {
     fortype:          'animal',
     clinicid:         context.clinicid,
     type:             'small',
-    setOptions:       JSON.stringify({ ItemsPerPage: 50, PageNum: 1 }),
+    setOptions:       JSON.stringify({ ItemsPerPage: 500, PageNum: 1 }),
   })
   return `${origin}/core/main/get-attachments.php?${params}`
 }

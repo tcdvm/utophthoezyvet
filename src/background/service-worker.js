@@ -16,17 +16,40 @@ import { filterCandidates, detectDate } from '../features/ophtho-sheet-collator/
 import { mergeSelectedPdfs } from '../features/ophtho-sheet-collator/pdf-processor.js'
 import { extractPatientContext } from '../features/consult-aggregator/extractor.js'
 import { pageFetchAndParseNotes, buildNotesUrl, mergeNotesByConsult,
-         pageFetchAndParseAttachments, buildAttachmentsUrl, buildAnimalAttachmentsUrl } from '../features/consult-aggregator/api.js'
+         pageFetchAndParseAttachments, buildAttachmentsUrl, buildAnimalAttachmentsUrl,
+         pageScanTableContentScripts, pageFetchTableContentPdfs,
+         pageFindAnimalRecordUrl, pageFetchUrlAndScanTableScripts,
+         buildAnimalTabUrl } from '../features/consult-aggregator/api.js'
 import { generateConsultsPdf } from '../features/consult-aggregator/pdf-generator.js'
 
 // ── Side panel registration ───────────────────────────────────────────────────
 
-// Open the side panel when the user clicks the extension icon.
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
-  .catch(() => {
-    // Older Chrome versions may not support setPanelBehavior — fail silently.
-  })
+  .catch((error) => console.error(error))
+
+async function updateSidePanel(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null)
+  if (!tab) return
+  const isEzyVet = !!(tab.url && new URL(tab.url).hostname.endsWith('.ezyvet.com'))
+  if(isEzyVet) {
+    await chrome.sidePanel.setOptions({
+      tabId,
+      path: 'src/sidepanel/index.html',
+      enabled: true,
+  }) } else {
+    await chrome.sidePanel.setOptions({
+      enabled: false
+    })
+
+  }
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.status === 'complete') updateSidePanel(tabId)
+})
+
+chrome.tabs.onActivated.addListener(({ tabId }) => updateSidePanel(tabId))
 
 // ── Port-based communication with the side panel ─────────────────────────────
 
@@ -44,7 +67,7 @@ chrome.runtime.onConnect.addListener((port) => {
         break
 
       case MSG.FETCH_CONSULTS:
-        await handleFetchConsults(port)
+        await handleFetchConsults(port, msg)
         break
 
       case MSG.GENERATE_CONSULTS:
@@ -106,11 +129,12 @@ async function handleScanPage(port) {
 
 // ── Fetch consults handler ────────────────────────────────────────────────────
 
-async function handleFetchConsults(port) {
+async function handleFetchConsults(port, msg) {
+  const fetchId = msg.fetchId
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
     if (!tab?.id) {
-      port.postMessage({ type: MSG.FETCH_ERROR, error: 'No active tab found.' })
+      port.postMessage({ type: MSG.FETCH_ERROR, fetchId, error: 'No active tab found.' })
       return
     }
 
@@ -124,8 +148,9 @@ async function handleFetchConsults(port) {
     const context = ctxResults?.[0]?.result
     if (!context) {
       port.postMessage({
-        type:  MSG.FETCH_ERROR,
-        error: 'No patient context found. Navigate to a patient page with a Complete History button.',
+        type:    MSG.FETCH_ERROR,
+        fetchId,
+        error:   'No patient context found. Navigate to a patient page with a Complete History button.',
       })
       return
     }
@@ -212,21 +237,100 @@ async function handleFetchConsults(port) {
     console.log('[Aggregator] consults with ophtho sheets:', ophthoConsults.length)
 
     // Step 5: fetch animal-level attachments to find orphaned ophtho sheets.
-    // Limited to the first ~50 results the GET endpoint returns.
-    // If the patient has more attachments and some ophtho sheets are missed,
-    // the user can use the Ophtho Sheet Collator to gather them separately.
+    // Strategy (in priority order):
+    //   A. Find Attachment table config in current page's <script> tags → POST /General/TableContent
+    //   B. Find the animal record URL from DOM, fetch that page, scan its <script> tags → POST
+    //   C. Fall back to get-attachments.php GET (~50 items)
     port.postMessage({ type: MSG.FETCH_PROGRESS, message: 'Checking for orphaned ophtho sheets…' })
 
+    const isAttachment = c => {
+      const cls = (c.tableClass || '').toLowerCase()
+      const tgt = (c.target     || '').toLowerCase()
+      return cls.includes('attachment') || cls === 'file'
+          || tgt.includes('attachment') || tgt.includes('file')
+    }
+    const hasAnimalConstraint = c => Object.keys(c.decoded?.Query?.Constraint?.ByValue ?? {}).some(k => k.includes('animal'))
+
+    async function fetchViaTableContent(config) {
+      const opts    = { ...config.decoded, ItemsPerPage: 500, PageNum: 1 }
+      const newOpts = btoa(JSON.stringify(opts))
+      const newBody = config.rawArgs.replace(/options=[^&]*/, `options=${encodeURIComponent(newOpts)}`)
+      const raw = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func:   pageFetchTableContentPdfs,
+        args:   [origin, newBody],
+      })
+      return raw?.[0]?.result
+    }
+
     const allAnimalAtts = []
-    const animalAttUrl = buildAnimalAttachmentsUrl(origin, context)
-    const animalAttRaw = await chrome.scripting.executeScript({
+    let usedTableContent = false
+
+    // A — scan current page
+    const scriptScanRaw = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func:   pageFetchAndParseAttachments,
-      args:   [animalAttUrl],
+      func:   pageScanTableContentScripts,
     })
-    const animalAttRes = animalAttRaw?.[0]?.result
-    console.log('[Aggregator] animal atts: ok=%s count=%d', animalAttRes?.ok, animalAttRes?.data?.length)
-    if (animalAttRes?.ok) allAnimalAtts.push(...(animalAttRes.data ?? []))
+    const tableConfigs = scriptScanRaw?.[0]?.result ?? []
+    console.log('[Aggregator] TableContent scripts on current page:', tableConfigs.length)
+    tableConfigs.forEach(c => console.log('[Aggregator]  table:', c.target, '| class:', c.tableClass,
+      '| byValue:', Object.keys(c.decoded?.Query?.Constraint?.ByValue ?? {}).join(', ')))
+
+    const attachConfigCurrent = tableConfigs.find(c => isAttachment(c) && hasAnimalConstraint(c))
+                             ?? tableConfigs.find(c => isAttachment(c))
+    if (attachConfigCurrent) {
+      console.log('[Aggregator] A: using attachment config from current page:', attachConfigCurrent.target)
+      const res = await fetchViaTableContent(attachConfigCurrent)
+      console.log('[Aggregator] A result: ok=%s count=%d', res?.ok, res?.data?.length)
+      if (res?.ok) { allAnimalAtts.push(...(res.data ?? [])); usedTableContent = true }
+    }
+
+    // B — if not yet resolved, try fetching the animal record page
+    if (!usedTableContent) {
+      const animalUrlRaw = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func:   pageFindAnimalRecordUrl,
+        args:   [context.animal_id],
+      })
+      const animalUrl = animalUrlRaw?.[0]?.result ?? buildAnimalTabUrl(origin, context)
+      console.log('[Aggregator] B: animal record URL:', animalUrl)
+
+      if (animalUrl) {
+        const fetchedRaw = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func:   pageFetchUrlAndScanTableScripts,
+          args:   [animalUrl],
+        })
+        const fetchedRes = fetchedRaw?.[0]?.result
+        console.log('[Aggregator] B: animal page fetch ok=%s tables=%d', fetchedRes?.ok, fetchedRes?.tables?.length)
+        if (fetchedRes?.ok) {
+          fetchedRes.tables.forEach(c => console.log('[Aggregator]  animal-page table:', c.target, '| class:', c.tableClass))
+          const attachConfigAnimal = fetchedRes.tables.find(c => isAttachment(c) && hasAnimalConstraint(c))
+                                  ?? fetchedRes.tables.find(c => isAttachment(c))
+          if (attachConfigAnimal) {
+            console.log('[Aggregator] B: found attachment config on animal page:', attachConfigAnimal.target)
+            const res = await fetchViaTableContent(attachConfigAnimal)
+            console.log('[Aggregator] B result: ok=%s count=%d', res?.ok, res?.data?.length)
+            if (res?.ok) { allAnimalAtts.push(...(res.data ?? [])); usedTableContent = true }
+          }
+        }
+      }
+    }
+
+    // C — fallback
+    if (!usedTableContent) {
+      console.log('[Aggregator] C: falling back to get-attachments.php')
+      const animalAttUrl = buildAnimalAttachmentsUrl(origin, context)
+      const animalAttRaw = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func:   pageFetchAndParseAttachments,
+        args:   [animalAttUrl],
+      })
+      const animalAttRes = animalAttRaw?.[0]?.result
+      console.log('[Aggregator] C result: ok=%s count=%d', animalAttRes?.ok, animalAttRes?.data?.length)
+      if (animalAttRes?.ok) allAnimalAtts.push(...(animalAttRes.data ?? []))
+    }
+
     console.log('[Aggregator] animal att filenames:', JSON.stringify(allAnimalAtts.map(a => a.filename)))
 
     if (allAnimalAtts.length > 0) {
@@ -272,13 +376,15 @@ async function handleFetchConsults(port) {
 
     port.postMessage({
       type:     MSG.FETCH_DONE,
+      fetchId,
       patient:  context,
       consults: ophthoConsults,
     })
   } catch (err) {
     port.postMessage({
-      type:  MSG.FETCH_ERROR,
-      error: `Fetch failed: ${err.message ?? err}`,
+      type:    MSG.FETCH_ERROR,
+      fetchId,
+      error:   `Fetch failed: ${err.message ?? err}`,
     })
   }
 }
